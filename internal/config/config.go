@@ -2,6 +2,8 @@ package config
 
 import (
 	"fmt"
+	"net"
+	"net/url"
 	"subscribe-service/internal/logger"
 	"subscribe-service/pkg/system"
 	"time"
@@ -107,8 +109,16 @@ func loadDBConfig() (DBConfig, error) {
 }
 
 func (c DBConfig) DSN() string {
-	return fmt.Sprintf("host=%s port=%s user=%s password=%s dbname=%s sslmode=%s",
-		c.Host, c.Port, c.User, c.Password, c.DBName, c.SSLMode)
+	u := url.URL{
+		Scheme: "postgres",
+		User:   url.UserPassword(c.User, c.Password),
+		Host:   net.JoinHostPort(c.Host, c.Port),
+		Path:   c.DBName,
+		RawQuery: url.Values{
+			"sslmode": []string{c.SSLMode},
+		}.Encode(),
+	}
+	return u.String()
 }
 
 type LogConfig struct {

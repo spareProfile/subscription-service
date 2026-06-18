@@ -1,0 +1,349 @@
+basePath: /
+consumes:
+- application/json
+definitions:
+  handler.calculateCostResponse:
+    properties:
+      cost:
+        type: integer
+      from:
+        type: string
+      service_name:
+        type: string
+      to:
+        type: string
+      user_id:
+        type: string
+    type: object
+  handler.createSubscriptionRequest:
+    properties:
+      end_date:
+        example: 12-2025
+        type: string
+      price:
+        example: 400
+        type: integer
+      service_name:
+        example: Netflix
+        type: string
+      start_date:
+        example: 07-2025
+        type: string
+      user_id:
+        example: 60601fee-2bf1-4721-ae6f-7636e79a0cba
+        type: string
+    type: object
+  handler.listSubscriptionResponse:
+    properties:
+      page:
+        type: integer
+      page_size:
+        type: integer
+      subscriptions:
+        items:
+          $ref: '#/definitions/handler.subscriptionResponse'
+        type: array
+      total_count:
+        type: integer
+      total_pages:
+        type: integer
+    type: object
+  handler.responseError:
+    properties:
+      fields:
+        description: только для валидационных ошибок
+        items:
+          $ref: '#/definitions/service.FieldError'
+        type: array
+      message:
+        type: string
+    type: object
+  handler.subscriptionResponse:
+    properties:
+      created_at:
+        type: string
+      end_date:
+        type: string
+      id:
+        type: string
+      price:
+        type: integer
+      service_name:
+        type: string
+      start_date:
+        type: string
+      user_id:
+        type: string
+    type: object
+  handler.updateSubscriptionRequest:
+    properties:
+      end_date:
+        example: 12-2025
+        type: string
+      price:
+        example: 400
+        type: integer
+      service_name:
+        example: Netflix
+        type: string
+      start_date:
+        example: 07-2025
+        type: string
+      user_id:
+        example: 60601fee-2bf1-4721-ae6f-7636e79a0cba
+        type: string
+    type: object
+  service.FieldError:
+    properties:
+      field:
+        type: string
+      message:
+        type: string
+    type: object
+info:
+  contact: {}
+  description: |-
+    REST API для управления подписками пользователей: CRUD и расчёт суммарной стоимости за период.
+    Даты подписок (start_date, end_date, from, to) передаются в формате MM-YYYY.
+  title: Subscription Service API
+  version: "1.0"
+paths:
+  /healthz:
+    get:
+      description: Проверяет доступность сервиса и БД (ping). Возвращает 200, если
+        БД отвечает, иначе 503.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Сервис и БД доступны
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "503":
+          description: БД недоступна
+          schema:
+            $ref: '#/definitions/handler.responseError'
+      summary: Проверка работоспособности
+      tags:
+      - health
+  /subscriptions:
+    get:
+      description: Возвращает страницу подписок с опциональной фильтрацией. page_size
+        ограничивается сервером (по умолчанию 20, максимум 100).
+      parameters:
+      - description: Фильтр по ID пользователя (UUID)
+        in: query
+        name: user_id
+        type: string
+      - description: Фильтр по названию сервиса
+        in: query
+        name: service_name
+        type: string
+      - default: 1
+        description: Номер страницы (с 1)
+        in: query
+        name: page
+        type: integer
+      - default: 20
+        description: Размер страницы (1-100)
+        in: query
+        name: page_size
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Страница подписок
+          schema:
+            $ref: '#/definitions/handler.listSubscriptionResponse'
+        "400":
+          description: Некорректные параметры запроса
+          schema:
+            $ref: '#/definitions/handler.responseError'
+        "500":
+          description: Внутренняя ошибка сервера
+          schema:
+            $ref: '#/definitions/handler.responseError'
+      summary: Список подписок
+      tags:
+      - subscriptions
+    post:
+      consumes:
+      - application/json
+      description: Создаёт новую подписку. Поля start_date/end_date передаются в формате
+        MM-YYYY.
+      parameters:
+      - description: Данные подписки
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handler.createSubscriptionRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Подписка создана; URL ресурса в заголовке Location
+          schema:
+            $ref: '#/definitions/handler.subscriptionResponse'
+        "400":
+          description: Ошибка валидации или некорректное тело запроса
+          schema:
+            $ref: '#/definitions/handler.responseError'
+        "415":
+          description: Content-Type не application/json
+          schema:
+            $ref: '#/definitions/handler.responseError'
+        "500":
+          description: Внутренняя ошибка сервера
+          schema:
+            $ref: '#/definitions/handler.responseError'
+      summary: Создать подписку
+      tags:
+      - subscriptions
+  /subscriptions/{id}:
+    delete:
+      parameters:
+      - description: ID подписки (UUID)
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: Подписка удалена
+        "400":
+          description: Некорректный ID
+          schema:
+            $ref: '#/definitions/handler.responseError'
+        "404":
+          description: Подписка не найдена
+          schema:
+            $ref: '#/definitions/handler.responseError'
+        "500":
+          description: Внутренняя ошибка сервера
+          schema:
+            $ref: '#/definitions/handler.responseError'
+      summary: Удалить подписку
+      tags:
+      - subscriptions
+    get:
+      parameters:
+      - description: ID подписки (UUID)
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Найденная подписка
+          schema:
+            $ref: '#/definitions/handler.subscriptionResponse'
+        "400":
+          description: Некорректный ID
+          schema:
+            $ref: '#/definitions/handler.responseError'
+        "404":
+          description: Подписка не найдена
+          schema:
+            $ref: '#/definitions/handler.responseError'
+        "500":
+          description: Внутренняя ошибка сервера
+          schema:
+            $ref: '#/definitions/handler.responseError'
+      summary: Получить подписку по ID
+      tags:
+      - subscriptions
+    put:
+      consumes:
+      - application/json
+      description: Полностью обновляет подписку по ID. Поля start_date/end_date в
+        формате MM-YYYY.
+      parameters:
+      - description: ID подписки (UUID)
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Новые данные подписки
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handler.updateSubscriptionRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Обновлённая подписка
+          schema:
+            $ref: '#/definitions/handler.subscriptionResponse'
+        "400":
+          description: Ошибка валидации или некорректное тело запроса
+          schema:
+            $ref: '#/definitions/handler.responseError'
+        "404":
+          description: Подписка не найдена
+          schema:
+            $ref: '#/definitions/handler.responseError'
+        "415":
+          description: Content-Type не application/json
+          schema:
+            $ref: '#/definitions/handler.responseError'
+        "500":
+          description: Внутренняя ошибка сервера
+          schema:
+            $ref: '#/definitions/handler.responseError'
+      summary: Обновить подписку
+      tags:
+      - subscriptions
+  /subscriptions/calculate-cost:
+    get:
+      description: Считает суммарную стоимость подписок за период [from; to] с опциональной
+        фильтрацией. Даты в формате MM-YYYY.
+      parameters:
+      - description: Начало периода (MM-YYYY)
+        in: query
+        name: from
+        required: true
+        type: string
+      - description: Конец периода (MM-YYYY)
+        in: query
+        name: to
+        required: true
+        type: string
+      - description: Фильтр по ID пользователя (UUID)
+        in: query
+        name: user_id
+        type: string
+      - description: Фильтр по названию сервиса
+        in: query
+        name: service_name
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Суммарная стоимость и параметры расчёта
+          schema:
+            $ref: '#/definitions/handler.calculateCostResponse'
+        "400":
+          description: Некорректные параметры запроса
+          schema:
+            $ref: '#/definitions/handler.responseError'
+        "500":
+          description: Внутренняя ошибка сервера
+          schema:
+            $ref: '#/definitions/handler.responseError'
+      summary: Рассчитать суммарную стоимость подписок
+      tags:
+      - subscriptions
+produces:
+- application/json
+swagger: "2.0"

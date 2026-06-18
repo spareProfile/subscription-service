@@ -11,6 +11,7 @@ func SetGlobalLevel(level string) error {
 		return err
 	}
 	zerolog.SetGlobalLevel(zerologLevel)
+	zerolog.DefaultContextLogger = &log.Logger
 	log.Info().Str("level", level).Msg("Log level set")
 	return nil
 }

@@ -10,8 +10,6 @@ import (
 	"github.com/google/uuid"
 )
 
-/* dto is present here and not in separate folder, cause its only used in handler */
-
 const (
 	dateFormat         = "01-2006"
 	dateFormatMessage  = "invalid date format, expected MM-YYYY"
@@ -21,11 +19,11 @@ const (
 )
 
 type createSubscriptionRequest struct {
-	ServiceName string  `json:"service_name"`
-	Price       int     `json:"price"`
-	UserID      string  `json:"user_id"`
-	StartDate   string  `json:"start_date"`
-	EndDate     *string `json:"end_date,omitempty"` // cause can be nil
+	ServiceName string  `json:"service_name" example:"Netflix"`
+	Price       int     `json:"price" example:"400"`
+	UserID      string  `json:"user_id" example:"60601fee-2bf1-4721-ae6f-7636e79a0cba"`
+	StartDate   string  `json:"start_date" example:"07-2025"`
+	EndDate     *string `json:"end_date,omitempty" example:"12-2025"`
 }
 
 // общий ответ для создания, обновления, листинга, получения по ID подписки
@@ -39,12 +37,13 @@ type subscriptionResponse struct {
 	CreatedAt   string  `json:"created_at"`
 }
 
+// идентичен createSubscriptionRequest, но для читаемости не заменен на alias
 type updateSubscriptionRequest struct {
-	ServiceName string  `json:"service_name"`
-	Price       int     `json:"price"`
-	UserID      string  `json:"user_id"`
-	StartDate   string  `json:"start_date"`
-	EndDate     *string `json:"end_date,omitempty"` // cause can be nil
+	ServiceName string  `json:"service_name" example:"Netflix"`
+	Price       int     `json:"price" example:"400"`
+	UserID      string  `json:"user_id" example:"60601fee-2bf1-4721-ae6f-7636e79a0cba"`
+	StartDate   string  `json:"start_date" example:"07-2025"`
+	EndDate     *string `json:"end_date,omitempty" example:"12-2025"`
 }
 
 type listSubscriptionQuery struct {
@@ -79,30 +78,22 @@ type calculateCostResponse struct {
 
 type responseError struct {
 	Message string               `json:"message"`
-	Fields  []service.FieldError `json:"fields,omitempty"` // только для ввалидационных ошибок
+	Fields  []service.FieldError `json:"fields,omitempty"` // только для валидационных ошибок
 }
 
 func createRequestToModel(r createSubscriptionRequest) (model.Subscription, error) {
 	ve := &service.ValidationError{}
-	userID := parseUserID(r.UserID, ve)
-	start, _ := parseMonth("start_date", r.StartDate, ve)
-
-	var end *time.Time
-	if r.EndDate != nil && *r.EndDate != "" {
-		if t, ok := parseMonth("end_date", *r.EndDate, ve); ok {
-			end = &t
-		}
+	subscription := model.Subscription{
+		ServiceName: r.ServiceName,
+		Price:       r.Price,
+		UserID:      parseUUID("user_id", r.UserID, ve),
+		StartDate:   parseMonth("start_date", r.StartDate, ve),
+		EndDate:     parseOptionalMonth("end_date", r.EndDate, ve),
 	}
 	if ve.HasErrors() {
 		return model.Subscription{}, ve
 	}
-	return model.Subscription{
-		ServiceName: r.ServiceName,
-		Price:       r.Price,
-		UserID:      *userID,
-		StartDate:   start,
-		EndDate:     end,
-	}, nil
+	return subscription, nil
 }
 
 func responseFromModel(subscription model.Subscription) subscriptionResponse {
@@ -124,42 +115,24 @@ func responseFromModel(subscription model.Subscription) subscriptionResponse {
 
 func updateRequestToModel(id string, r updateSubscriptionRequest) (model.Subscription, error) {
 	ve := &service.ValidationError{}
-
-	start, _ := parseMonth("start_date", r.StartDate, ve)
-	userID := parseUserID(r.UserID, ve)
-
-	uid, err := uuid.Parse(id)
-	if err != nil {
-		ve.Add("id", invalidUUIDMessage)
+	subscription := model.Subscription{
+		ID:          parseUUID("id", id, ve),
+		ServiceName: r.ServiceName,
+		Price:       r.Price,
+		UserID:      parseUUID("user_id", r.UserID, ve),
+		StartDate:   parseMonth("start_date", r.StartDate, ve),
+		EndDate:     parseOptionalMonth("end_date", r.EndDate, ve),
 	}
-
-	var end *time.Time
-	if r.EndDate != nil && *r.EndDate != "" {
-		if t, ok := parseMonth("end_date", *r.EndDate, ve); ok {
-			end = &t
-		}
-	}
-
 	if ve.HasErrors() {
 		return model.Subscription{}, ve
 	}
-	return model.Subscription{
-		ID:          uid,
-		ServiceName: r.ServiceName,
-		Price:       r.Price,
-		UserID:      *userID,
-		StartDate:   start,
-		EndDate:     end,
-	}, nil
+	return subscription, nil
 }
 
 func listFilterFromQuery(r listSubscriptionQuery) (service.ListSubscriptionFilter, error) {
 	ve := &service.ValidationError{}
 
-	var userID *uuid.UUID
-	if r.UserID != "" {
-		userID = parseUserID(r.UserID, ve)
-	}
+	userID := parseOptionalUUID("user_id", r.UserID, ve)
 
 	page := parseIntOrDefault("page", r.Page, 1, ve)
 	size := parseIntOrDefault("page_size", r.PageSize, defaultPageSize, ve)
@@ -215,12 +188,9 @@ func responseFromPage(page pagination.Page[model.Subscription]) listSubscription
 func costFilterFromQuery(r calculateCostQuery) (service.SubscriptionCostFilter, error) {
 	ve := &service.ValidationError{}
 
-	var userID *uuid.UUID
-	if r.UserID != "" {
-		userID = parseUserID(r.UserID, ve)
-	}
-	from, _ := parseMonth("from", r.From, ve)
-	to, _ := parseMonth("to", r.To, ve)
+	userID := parseOptionalUUID("user_id", r.UserID, ve)
+	from := parseMonth("from", r.From, ve)
+	to := parseMonth("to", r.To, ve)
 
 	if ve.HasErrors() {
 		return service.SubscriptionCostFilter{}, ve
@@ -239,19 +209,59 @@ func costFilterFromQuery(r calculateCostQuery) (service.SubscriptionCostFilter, 
 	}, nil
 }
 
-func parseMonth(field, dateStr string, ve *service.ValidationError) (time.Time, bool) {
-	t, err := time.Parse(dateFormat, dateStr)
-	if err != nil {
-		ve.Add(field, dateFormatMessage)
-		return time.Time{}, false
+func subIDFromStr(subIDStr string) (uuid.UUID, error) {
+	ve := &service.ValidationError{}
+	subID := parseUUID("id", subIDStr, ve)
+	if ve.HasErrors() {
+		return uuid.Nil, ve
 	}
-	return t, true
+	return subID, nil
+
 }
 
-func parseUserID(userIDStr string, ve *service.ValidationError) *uuid.UUID {
-	id, err := uuid.Parse(userIDStr)
+func parseMonth(field, value string, ve *service.ValidationError) time.Time {
+	if value == "" {
+		return time.Time{}
+	}
+	t, err := time.Parse(dateFormat, value)
 	if err != nil {
-		ve.Add("user_id", invalidUUIDMessage)
+		ve.Add(field, dateFormatMessage)
+		return time.Time{}
+	}
+	return t
+}
+
+func parseOptionalMonth(field string, value *string, ve *service.ValidationError) *time.Time {
+	if value == nil || *value == "" {
+		return nil
+	}
+	t, err := time.Parse(dateFormat, *value)
+	if err != nil {
+		ve.Add(field, dateFormatMessage)
+		return nil
+	}
+	return &t
+}
+
+func parseUUID(field, value string, ve *service.ValidationError) uuid.UUID {
+	if value == "" {
+		return uuid.Nil
+	}
+	id, err := uuid.Parse(value)
+	if err != nil {
+		ve.Add(field, invalidUUIDMessage)
+		return uuid.Nil
+	}
+	return id
+}
+
+func parseOptionalUUID(field, value string, ve *service.ValidationError) *uuid.UUID {
+	if value == "" {
+		return nil
+	}
+	id, err := uuid.Parse(value)
+	if err != nil {
+		ve.Add(field, invalidUUIDMessage)
 		return nil
 	}
 	return &id

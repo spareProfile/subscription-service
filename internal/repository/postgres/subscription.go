@@ -10,6 +10,7 @@ import (
 	"subscribe-service/internal/pagination"
 	"subscribe-service/internal/service"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -48,13 +49,13 @@ func (r *Repo) Create(ctx context.Context, s model.Subscription) (model.Subscrip
 	return s, nil
 }
 
-func (r *Repo) GetByID(ctx context.Context, id string) (model.Subscription, error) {
+func (r *Repo) GetByID(ctx context.Context, subID uuid.UUID) (model.Subscription, error) {
 	const query = `
 		SELECT id, service_name, price, user_id, start_date, end_date, created_at
 		FROM subscriptions
 		WHERE id = $1
 	`
-	s, err := scanSubscriptionRow(r.pool.QueryRow(ctx, query, id))
+	s, err := scanSubscriptionRow(r.pool.QueryRow(ctx, query, subID.String()))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return model.Subscription{}, service.ErrSubscriptionNotFound
 	}
@@ -79,12 +80,12 @@ func (r *Repo) Update(ctx context.Context, s model.Subscription) (model.Subscrip
 	}
 	return s, nil
 }
-func (r *Repo) Delete(ctx context.Context, id string) error {
+func (r *Repo) Delete(ctx context.Context, subID uuid.UUID) error {
 	const query = `
 		DELETE FROM subscriptions
 		WHERE id = $1
 	`
-	cmdTag, err := r.pool.Exec(ctx, query, id)
+	cmdTag, err := r.pool.Exec(ctx, query, subID.String())
 	if err != nil {
 		return fmt.Errorf("failed to delete subscription: %w", err)
 	}
@@ -97,7 +98,7 @@ func (r *Repo) List(ctx context.Context, filter service.ListSubscriptionFilter) 
 	conditions := []string{}
 	args := []any{}
 
-	if filter.UserID != nil {
+	if filter.UserID != nil { // билдер ради этого ублирования не доавлялся, всего 2 случая и очень много лишнего доп кода
 		args = append(args, *filter.UserID)
 		conditions = append(conditions, fmt.Sprintf("user_id = $%d", len(args)))
 	}
@@ -110,9 +111,17 @@ func (r *Repo) List(ctx context.Context, filter service.ListSubscriptionFilter) 
 	if len(conditions) > 0 {
 		where = "WHERE " + strings.Join(conditions, " AND ")
 	}
-	// для пагинации запросить число строк в том же запросе
+
+	// total считаем отдельным запросом
+	// не вернёт total для пустой страницы (offset за пределами выборки — нет строк, нет и оконного значения)
+	var total int
+	countQuery := fmt.Sprintf("SELECT COUNT(*) FROM subscriptions %s", where)
+	if err := r.pool.QueryRow(ctx, countQuery, args...).Scan(&total); err != nil {
+		return pagination.Page[model.Subscription]{}, fmt.Errorf("failed to count subscriptions: %w", err)
+	}
+
 	query := fmt.Sprintf(
-		`SELECT %s, COUNT(*) OVER() AS total 
+		`SELECT %s
 			FROM subscriptions %s
 			ORDER BY created_at DESC
 			LIMIT $%d OFFSET $%d`,
@@ -127,10 +136,9 @@ func (r *Repo) List(ctx context.Context, filter service.ListSubscriptionFilter) 
 	defer rows.Close()
 
 	items := make([]model.Subscription, 0, filter.Limit)
-	var total int
 	for rows.Next() {
-		var s model.Subscription
-		if err := rows.Scan(&s.ID, &s.ServiceName, &s.Price, &s.UserID, &s.StartDate, &s.EndDate, &s.CreatedAt, &total); err != nil {
+		s, err := scanSubscriptionRow(rows)
+		if err != nil {
 			return pagination.Page[model.Subscription]{}, fmt.Errorf("failed to scan subscription row: %w", err)
 		}
 		items = append(items, s)

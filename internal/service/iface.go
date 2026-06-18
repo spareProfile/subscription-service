@@ -11,9 +11,9 @@ import (
 
 type SubscriptionRepository interface {
 	Create(ctx context.Context, s model.Subscription) (model.Subscription, error)
-	GetByID(ctx context.Context, id string) (model.Subscription, error)
+	GetByID(ctx context.Context, subID uuid.UUID) (model.Subscription, error)
 	Update(ctx context.Context, s model.Subscription) (model.Subscription, error)
-	Delete(ctx context.Context, id string) error
+	Delete(ctx context.Context, subID uuid.UUID) error
 	List(ctx context.Context, filter ListSubscriptionFilter) (pagination.Page[model.Subscription], error)
 	CalculateCost(ctx context.Context, filter SubscriptionCostFilter) (int64, error)
 }

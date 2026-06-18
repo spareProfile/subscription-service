@@ -25,9 +25,14 @@ import (
 // @accept          json
 // @produce         json
 func main() {
+	localrun := os.Getenv("LOCALRUN") == "true"
 	ctx := context.Background()
-	if err := system.EnsureEnvLoaded(); err != nil {
-		log.Fatal().Err(err).Msg("Failed to load environment variables")
+
+	if localrun {
+		log.Info().Msg("Running in local mode, loading environment variables from .env file")
+		if err := system.EnsureEnvLoaded(".env"); err != nil {
+			log.Fatal().Err(err).Msg("Failed to load environment variables")
+		}
 	}
 
 	appConfig, err := config.Load()
@@ -35,14 +40,20 @@ func main() {
 		log.Fatal().Err(err).Msg("Failed to load configuration")
 	}
 
-	pool, err := postgres.NewPool(ctx, appConfig.DB)
+	startUpCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	pool, err := postgres.NewPool(startUpCtx, appConfig.DB)
 	if err != nil {
 		log.Fatal().Err(err).Msg("Failed to create database pool")
 	}
 	defer pool.Close()
+	if err := pool.Ping(startUpCtx); err != nil {
+		log.Fatal().Err(err).Msg("Failed to connect to database") // выше и здесь log fatal без graceful shutdown, тк нечему по сути еще коррекно завершатться
+	}
+
 	repo := postgres.NewRepo(pool)
 	svc := service.NewSubscriptionService(repo)
-	h := handler.NewSubscriptionHandler(svc)
+	h := handler.NewSubscriptionHandler(svc, pool)
 
 	srv := &http.Server{
 		Addr:              fmt.Sprintf(":%d", appConfig.HTTP.Port),

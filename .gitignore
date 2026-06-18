@@ -2,3 +2,4 @@
 .idea/
 .env
 ts.md
+.env.local

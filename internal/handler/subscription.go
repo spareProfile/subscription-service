@@ -3,7 +3,7 @@ package handler
 import (
 	"net/http"
 
-	"github.com/rs/zerolog/log"
+	"github.com/rs/zerolog"
 )
 
 // create godoc
@@ -20,29 +20,30 @@ import (
 //	@Failure		500		{object}	responseError				"Внутренняя ошибка сервера"
 //	@Router			/subscriptions [post]
 func (h *SubscriptionHandler) create(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
 	var req createSubscriptionRequest
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // ограничиваем размер тела запроса до 1 МБ
 	if err := decodeJSON(r.Body, &req); err != nil {
-		log.Debug().Err(err).Msg("failed to decode create subscription request")
-		writeError(w, http.StatusBadRequest, "invalid request body")
+		zerolog.Ctx(ctx).Debug().Err(err).Msg("failed to decode create subscription request")
+		writeError(ctx, w, http.StatusBadRequest, "invalid request body")
 		return
 	}
 
 	subscription, err := createRequestToModel(req)
 	if err != nil {
-		writeServiceError(w, err)
+		writeServiceError(ctx, w, err)
 		return
 	}
 
 	createdSubscription, err := h.subSvc.Create(r.Context(), subscription)
 	if err != nil {
-		writeServiceError(w, err)
+		writeServiceError(ctx, w, err)
 		return
 	}
 
 	resp := responseFromModel(createdSubscription)
 	w.Header().Set("Location", "/subscriptions/"+resp.ID)
-	writeJSON(w, http.StatusCreated, resp)
+	writeJSON(ctx, w, http.StatusCreated, resp)
 
 }
 
@@ -58,15 +59,22 @@ func (h *SubscriptionHandler) create(w http.ResponseWriter, r *http.Request) {
 //	@Failure		500	{object}	responseError			"Внутренняя ошибка сервера"
 //	@Router			/subscriptions/{id} [get]
 func (h *SubscriptionHandler) getByID(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
 	uid := r.PathValue("id")
-	subscription, err := h.subSvc.GetByID(r.Context(), uid)
+
+	subID, err := subIDFromStr(uid)
 	if err != nil {
-		writeServiceError(w, err)
+		writeServiceError(ctx, w, err)
+		return
+	}
+	subscription, err := h.subSvc.GetByID(r.Context(), subID)
+	if err != nil {
+		writeServiceError(r.Context(), w, err)
 		return
 	}
 
 	resp := responseFromModel(subscription)
-	writeJSON(w, http.StatusOK, resp)
+	writeJSON(ctx, w, http.StatusOK, resp)
 }
 
 // update godoc
@@ -85,30 +93,31 @@ func (h *SubscriptionHandler) getByID(w http.ResponseWriter, r *http.Request) {
 //	@Failure		500		{object}	responseError				"Внутренняя ошибка сервера"
 //	@Router			/subscriptions/{id} [put]
 func (h *SubscriptionHandler) update(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
 	uid := r.PathValue("id")
 
 	var req updateSubscriptionRequest
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // ограничиваем размер тела запроса до 1 МБ
 	if err := decodeJSON(r.Body, &req); err != nil {
-		log.Debug().Err(err).Msg("failed to decode update subscription request")
-		writeError(w, http.StatusBadRequest, "invalid request body")
+		zerolog.Ctx(ctx).Debug().Err(err).Msg("failed to decode update subscription request")
+		writeError(ctx, w, http.StatusBadRequest, "invalid request body")
 		return
 	}
 
 	subscription, err := updateRequestToModel(uid, req)
 	if err != nil {
-		writeServiceError(w, err)
+		writeServiceError(ctx, w, err)
 		return
 	}
 
 	updatedSubscription, err := h.subSvc.Update(r.Context(), subscription)
 	if err != nil {
-		writeServiceError(w, err)
+		writeServiceError(ctx, w, err)
 		return
 	}
 
 	resp := responseFromModel(updatedSubscription)
-	writeJSON(w, http.StatusOK, resp)
+	writeJSON(ctx, w, http.StatusOK, resp)
 }
 
 // delete godoc
@@ -123,9 +132,15 @@ func (h *SubscriptionHandler) update(w http.ResponseWriter, r *http.Request) {
 //	@Failure		500	{object}	responseError	"Внутренняя ошибка сервера"
 //	@Router			/subscriptions/{id} [delete]
 func (h *SubscriptionHandler) delete(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
 	uid := r.PathValue("id")
-	if err := h.subSvc.Delete(r.Context(), uid); err != nil {
-		writeServiceError(w, err)
+	subID, err := subIDFromStr(uid)
+	if err != nil {
+		writeServiceError(ctx, w, err)
+		return
+	}
+	if err := h.subSvc.Delete(ctx, subID); err != nil {
+		writeServiceError(ctx, w, err)
 		return
 	}
 
@@ -147,6 +162,7 @@ func (h *SubscriptionHandler) delete(w http.ResponseWriter, r *http.Request) {
 //	@Failure		500				{object}	responseError				"Внутренняя ошибка сервера"
 //	@Router			/subscriptions [get]
 func (h *SubscriptionHandler) list(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
 	q := r.URL.Query()
 	filter := listSubscriptionQuery{
 		UserID:      q.Get("user_id"),
@@ -157,18 +173,18 @@ func (h *SubscriptionHandler) list(w http.ResponseWriter, r *http.Request) {
 
 	respFilter, err := listFilterFromQuery(filter)
 	if err != nil {
-		writeServiceError(w, err)
+		writeServiceError(ctx, w, err)
 		return
 	}
 
 	page, err := h.subSvc.List(r.Context(), respFilter)
 	if err != nil {
-		writeServiceError(w, err)
+		writeServiceError(ctx, w, err)
 		return
 	}
 
 	resp := responseFromPage(page)
-	writeJSON(w, http.StatusOK, resp)
+	writeJSON(ctx, w, http.StatusOK, resp)
 }
 
 // calculateCost godoc
@@ -186,6 +202,7 @@ func (h *SubscriptionHandler) list(w http.ResponseWriter, r *http.Request) {
 //	@Failure		500				{object}	responseError			"Внутренняя ошибка сервера"
 //	@Router			/subscriptions/calculate-cost [get]
 func (h *SubscriptionHandler) calculateCost(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
 	q := r.URL.Query()
 	filter := calculateCostQuery{
 		UserID:      q.Get("user_id"),
@@ -196,17 +213,17 @@ func (h *SubscriptionHandler) calculateCost(w http.ResponseWriter, r *http.Reque
 
 	respFilter, err := costFilterFromQuery(filter)
 	if err != nil {
-		writeServiceError(w, err)
+		writeServiceError(ctx, w, err)
 		return
 	}
 
 	cost, err := h.subSvc.CalculateCost(r.Context(), respFilter)
 	if err != nil {
-		writeServiceError(w, err)
+		writeServiceError(ctx, w, err)
 		return
 	}
 
-	writeJSON(w, http.StatusOK, calculateCostResponse{
+	writeJSON(ctx, w, http.StatusOK, calculateCostResponse{
 		Cost:        cost,
 		UserID:      filter.UserID,
 		ServiceName: filter.ServiceName,

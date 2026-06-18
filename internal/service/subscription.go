@@ -6,6 +6,7 @@ import (
 	"subscribe-service/internal/pagination"
 
 	"github.com/google/uuid"
+	"github.com/rs/zerolog"
 )
 
 type SubscriptionService struct {
@@ -27,14 +28,25 @@ func (s *SubscriptionService) Create(ctx context.Context, subscription model.Sub
 		return model.Subscription{}, ve
 	}
 
-	return s.subscriptionRepo.Create(ctx, subscription)
+	created, err := s.subscriptionRepo.Create(ctx, subscription)
+	if err != nil {
+		return model.Subscription{}, err
+	}
+
+	zerolog.Ctx(ctx).Info().
+		Str("id", created.ID.String()).
+		Str("user_id", subscription.UserID.String()).
+		Str("service_name", subscription.ServiceName).
+		Msg("creating subscription")
+
+	return created, nil
 }
 
-func (s *SubscriptionService) GetByID(ctx context.Context, id string) (model.Subscription, error) {
-	if _, err := uuid.Parse(id); err != nil {
+func (s *SubscriptionService) GetByID(ctx context.Context, subID uuid.UUID) (model.Subscription, error) {
+	if subID == uuid.Nil {
 		return model.Subscription{}, (&ValidationError{}).Add("id", "must be a valid UUID")
 	}
-	return s.subscriptionRepo.GetByID(ctx, id)
+	return s.subscriptionRepo.GetByID(ctx, subID)
 }
 
 func (s *SubscriptionService) Update(ctx context.Context, subscription model.Subscription) (model.Subscription, error) {
@@ -49,22 +61,38 @@ func (s *SubscriptionService) Update(ctx context.Context, subscription model.Sub
 		return model.Subscription{}, ve
 	}
 
-	return s.subscriptionRepo.Update(ctx, subscription)
+	updated, err := s.subscriptionRepo.Update(ctx, subscription)
+	if err != nil {
+		return model.Subscription{}, err
+	}
+
+	zerolog.Ctx(ctx).Info().
+		Str("id", subscription.ID.String()).
+		Str("user_id", subscription.UserID.String()).
+		Msg("updating subscription")
+
+	return updated, nil
 }
 
-func (s *SubscriptionService) Delete(ctx context.Context, id string) error {
-	if _, err := uuid.Parse(id); err != nil {
+func (s *SubscriptionService) Delete(ctx context.Context, subID uuid.UUID) error {
+	if subID == uuid.Nil {
 		return (&ValidationError{}).Add("id", "must be a valid UUID")
 	}
-	return s.subscriptionRepo.Delete(ctx, id)
+
+	err := s.subscriptionRepo.Delete(ctx, subID)
+	if err != nil {
+		return err
+	}
+
+	zerolog.Ctx(ctx).Info().
+		Str("id", subID.String()).
+		Msg("deleting subscription")
+
+	return nil
 }
 
 func (s *SubscriptionService) List(ctx context.Context, filter ListSubscriptionFilter) (pagination.Page[model.Subscription], error) {
 	ve := &ValidationError{}
-	if *filter.ServiceName == "" {
-		ve.Add("service_name", IsRequiredMsg)
-	}
-
 	if filter.Limit < 1 {
 		ve.Add("limit", "must be greater than 0")
 	}
